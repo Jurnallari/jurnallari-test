@@ -12,6 +12,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,san
 main{max-width:420px;margin:auto}
 section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
 input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border-radius:8px;margin-top:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+input[type=checkbox]{width:auto;margin:0 8px 0 0}
+.cek{display:block;margin-top:12px}
+small{display:block}
 button{background:var(--accent);color:var(--on);border:0;font-weight:600}
 pre{white-space:pre-wrap;word-break:break-word;font-size:13px}
 </style>
@@ -19,7 +22,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:13px}
 <body>
 <main>
 <h1>Tes Login Jurnal Lari</h1>
-<p>Halaman uji. Tidak menyimpan data lari.</p>
+<p>Halaman uji. Tidak menyimpan data lari. Gunakan data percobaan.</p>
 <section><strong>Status</strong><pre id="status">Memeriksa...</pre></section>
 <section id="login">
   <label for="email">Email</label>
@@ -29,6 +32,14 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:13px}
 </section>
 <section id="account" hidden>
   <p id="who"></p>
+  <label>Nama<input id="full_name" maxlength="100" autocomplete="name"></label>
+  <label class="cek">Kota domisili (opsional)<input id="city" maxlength="60"></label>
+  <label class="cek">Nomor WhatsApp (opsional)<input id="whatsapp" inputmode="tel" placeholder="0812xxxxxxxx"></label>
+  <label class="cek">Instagram (opsional)<input id="instagram" maxlength="31" placeholder="@namaakun"></label>
+  <label class="cek"><input id="is_adult" type="checkbox">Saya berusia 18 tahun atau lebih</label>
+  <small>Jurnal Lari khusus 18 tahun ke atas. Alasannya: aplikasi memproses data pribadi, sedangkan data anak memerlukan persetujuan orang tua/wali (UU No. 27 Tahun 2022). Alur persetujuan itu belum kami sediakan.</small>
+  <label class="cek"><input id="promo_consent" type="checkbox">Saya bersedia menerima info Jurnal Lari lewat email, WhatsApp, atau Instagram (opsional, bisa dicabut)</label>
+  <button id="save">Simpan profil</button>
   <button id="out">Keluar</button>
 </section>
 </main>
@@ -46,12 +57,41 @@ if (!window.supabase) {
   say('Pustaka Supabase gagal dimuat. Cek internet lalu muat ulang.');
 } else {
   const sb = window.supabase.createClient(URL_, KEY);
+  const fields = ['full_name', 'city', 'whatsapp', 'instagram'];
+  const boxes = ['is_adult', 'promo_consent'];
+  let loaded = null;
+  const loadProfile = async user => {
+    const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if (error) { loaded = null; return say('LOGIN BERHASIL\nProfil gagal dibaca: ' + error.message); }
+    fields.forEach(k => { $(k).value = data?.[k] || ''; });
+    boxes.forEach(k => { $(k).checked = !!data?.[k]; });
+    if (!data) $('full_name').value = user.user_metadata.full_name || '';
+    say('LOGIN BERHASIL\n' + (data ? 'Profil sudah tersimpan.' : 'Lengkapi profil Anda.'));
+  };
+  $('save').onclick = async () => {
+    const row = { id: loaded };
+    fields.forEach(k => { row[k] = $(k).value.trim() || null; });
+    boxes.forEach(k => { row[k] = $(k).checked; });
+    if (row.whatsapp) row.whatsapp = row.whatsapp.replace(/[\s-]/g, '');
+    if (row.instagram) row.instagram = row.instagram.replace(/^@/, '');
+    if (!loaded) return say('Profil belum terbaca. Muat ulang halaman.');
+    if (!row.full_name) return say('Isi nama dulu.');
+    if (!row.is_adult) return say('Centang pernyataan usia 18 tahun atau lebih.');
+    say('Menyimpan...');
+    const { error } = await sb.from('profiles').upsert(row);
+    say(!error ? 'Profil tersimpan.' : 'Gagal: ' + (error.code === '23514' ? 'periksa format nomor WhatsApp atau Instagram.' : error.message));
+  };
   const show = session => {
     $('login').hidden = !!session;
     $('account').hidden = !session;
     if (session) {
       $('who').textContent = 'Berhasil masuk: ' + session.user.email;
-      say('LOGIN BERHASIL');
+      if (loaded !== session.user.id) {
+        loaded = session.user.id;
+        setTimeout(() => loadProfile(session.user), 0);
+      }
+    } else {
+      loaded = null;
     }
   };
   sb.auth.onAuthStateChange((event, session) => show(session));
