@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Jurnal Lari - Tes Login</title>
+<style>
+:root{color-scheme:light;--bg:#f6f4ef;--card:#fff;--text:#1c2430;--line:#ccd2da;--accent:#1f5fbf;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1a2b;--card:#18263b;--text:#eef3fa;--line:#33476a;--accent:#7fb0ff;--on:#0f1a2b}}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;padding:16px}
+main{max-width:420px;margin:auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border-radius:8px;margin-top:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button{background:var(--accent);color:var(--on);border:0;font-weight:600}
+pre{white-space:pre-wrap;word-break:break-word;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tes Login Jurnal Lari</h1>
+<p>Halaman uji. Tidak menyimpan data lari.</p>
+<section><strong>Status</strong><pre id="status">Memeriksa...</pre></section>
+<section id="login">
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" placeholder="email akun Supabase Anda">
+  <button id="send">Kirim link login</button>
+  <button id="google">Masuk dengan Google</button>
+</section>
+<section id="account" hidden>
+  <p id="who"></p>
+  <button id="out">Keluar</button>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+const URL_ = 'https://ekxcocyayhsjqnxjvwog.supabase.co';
+const KEY = 'sb_publishable_ihRzXeNhjsPWaCDf5PNYQg_yAxBZAso';
+const $ = id => document.getElementById(id);
+const say = t => { $('status').textContent = t; };
+const here = location.origin + location.pathname;
+const linkError = new URLSearchParams(location.hash.slice(1)).get('error_description');
+let google = false;
+
+if (!window.supabase) {
+  say('Pustaka Supabase gagal dimuat. Cek internet lalu muat ulang.');
+} else {
+  const sb = window.supabase.createClient(URL_, KEY);
+  const show = session => {
+    $('login').hidden = !!session;
+    $('account').hidden = !session;
+    if (session) {
+      $('who').textContent = 'Berhasil masuk: ' + session.user.email;
+      say('LOGIN BERHASIL');
+    }
+  };
+  sb.auth.onAuthStateChange((event, session) => show(session));
+
+  (async () => {
+    try {
+      const r = await fetch(URL_ + '/auth/v1/settings', { headers: { apikey: KEY } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const s = await r.json();
+      google = !!s.external.google;
+      const { data } = await sb.auth.getSession();
+      show(data.session);
+      if (!data.session) say(linkError ? 'Link gagal: ' + linkError :
+        'Koneksi OK\nLogin email: ' + (s.external.email ? 'aktif' : 'mati') +
+        '\nLogin Google: ' + (google ? 'aktif' : 'belum diatur'));
+    } catch (e) {
+      say('Koneksi gagal: ' + e.message);
+    }
+  })();
+
+  $('send').onclick = async () => {
+    const email = $('email').value.trim();
+    if (!email) return say('Isi email dulu.');
+    say('Mengirim...');
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: here } });
+    say(error ? 'Gagal: ' + error.message : 'Terkirim. Buka email, lalu tekan link di browser ini.');
+  };
+  $('google').onclick = async () => {
+    if (!google) return say('Login Google belum diatur di Supabase. Itu langkah berikutnya.');
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here } });
+    if (error) say('Gagal: ' + error.message);
+  };
+  $('out').onclick = async () => {
+    await sb.auth.signOut();
+    say('Sudah keluar.');
+  };
+}
+</script>
+</body>
+</html>
